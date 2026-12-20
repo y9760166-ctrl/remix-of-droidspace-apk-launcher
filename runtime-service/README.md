@@ -10,6 +10,7 @@ An initial ADB-backed runtime bridge for the DroidSpace web frontend.
 - Stream real device screenshots as an MJPEG response through `GET /api/device/stream`.
 - Install an uploaded APK and launch its package through `POST /api/apps/launch`.
 - Stop the stream session through `POST /api/device/stop`.
+- Forward validated tap, swipe, and navigation-key events through `POST /api/device/input`.
 
 ## Important limitations
 
@@ -68,3 +69,19 @@ http://127.0.0.1:8787
 - Launch: `{"status":"launched","streamUrl":string}`
 
 The service never reports an emulator as running unless ADB detects a connected device.
+
+## Input endpoint
+
+`POST /api/device/input` accepts JSON actions while a session is active:
+
+```json
+{"action":"tap","x":0.5,"y":0.5}
+{"action":"swipe","x1":0.5,"y1":0.8,"x2":0.5,"y2":0.2,"duration":350}
+{"action":"key","key":"BACK"}
+```
+
+Coordinates are normalized from 0 to 1 and mapped to the connected device's actual screen dimensions. Supported keys: `BACK`, `HOME`, `ENTER`, `MENU`, `DPAD_UP`, `DPAD_DOWN`, `DPAD_LEFT`, `DPAD_RIGHT`, `DPAD_CENTER`. This endpoint is available to a future frontend control layer; the current website has not yet been wired to send these actions.
+
+## Verification status
+
+The API code has been added to the repository, but it has not yet been tested against a physical Android device or emulator in this environment. Treat it as an integration milestone, not a verified deployment.
