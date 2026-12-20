@@ -171,6 +171,52 @@ def stream():
     return Response(frames(), mimetype="multipart/x-mixed-replace; boundary=frame")
 
 
+@app.post("/api/device/input")
+def device_input():
+    """Forward a small, validated set of pointer/key actions to the active ADB device."""
+    payload = request.get_json(silent=True) or {}
+    action = payload.get("action")
+    serial = connected_device()
+    with state_lock:
+        active = session_active
+    if not serial or not active:
+        return jsonify({"status": "error", "message": "No active Android session"}), 409
+
+    def coordinate(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+            raise ValueError("Coordinates must be numbers between 0 and 1")
+        return str(round(value * 10000))
+
+    try:
+        if action == "tap":
+            command = [ADB, "-s", serial, "shell", "input", "tap",
+                       coordinate(payload.get("x")), coordinate(payload.get("y"))]
+        elif action == "swipe":
+            duration = payload.get("duration", 350)
+            if isinstance(duration, bool) or not isinstance(duration, int) or not 80 <= duration <= 1500:
+                raise ValueError("Swipe duration must be between 80 and 1500 ms")
+            command = [ADB, "-s", serial, "shell", "input", "swipe",
+                       coordinate(payload.get("x1")), coordinate(payload.get("y1")),
+                       coordinate(payload.get("x2")), coordinate(payload.get("y2")), str(duration)]
+        elif action == "key":
+            key = payload.get("key")
+            allowed_keys = {"BACK": "4", "HOME": "3", "ENTER": "66", "MENU": "82",
+                            "DPAD_UP": "19", "DPAD_DOWN": "20", "DPAD_LEFT": "21",
+                            "DPAD_RIGHT": "22", "DPAD_CENTER": "23"}
+            if key not in allowed_keys:
+                raise ValueError("Unsupported Android key")
+            command = [ADB, "-s", serial, "shell", "input", "keyevent", allowed_keys[key]]
+        else:
+            raise ValueError("Unsupported input action")
+    except (TypeError, ValueError) as error:
+        return jsonify({"status": "error", "message": str(error)}), 400
+
+    result = run(command, timeout=10)
+    if result.returncode != 0:
+        return jsonify({"status": "error", "message": result.stderr or result.stdout or "Input failed"}), 502
+    return jsonify({"status": "ok"})
+
+
 @app.post("/api/apps/launch")
 def launch_app():
     global device_serial
