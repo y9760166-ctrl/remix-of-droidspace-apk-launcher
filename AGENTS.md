@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- Keep DroidSpace local-first: APK blobs belong in IndexedDB and settings/history in local storage, with no cloud dependency, so files can be passed directly to the user's local runtime.
+- Treat `src/lib/runtime-client.ts` as the only Android runtime boundary; UI must render a stream only after that client receives a real runtime response and URL.
+
