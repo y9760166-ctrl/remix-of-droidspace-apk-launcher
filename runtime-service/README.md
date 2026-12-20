@@ -14,9 +14,9 @@ An initial ADB-backed runtime bridge for the DroidSpace web frontend.
 
 ## Important limitations
 
-This service does **not** create or boot an Android emulator. It requires a real Android device with USB debugging enabled, or an emulator that has already been started separately. ADB must list it as `device` (not `offline` or `unauthorized`).
+This service can optionally start a **locally installed Android Virtual Device (AVD)** when configured, or use a real Android device/emulator already visible to ADB. It does not provision a cloud VM or create an AVD. ADB must list the device as `device` (not `offline` or `unauthorized`).
 
-This is a first integration milestone, not a hosted cloud Android service. It supports one connected device and basic screenshot streaming; it does not yet provide touch/keyboard forwarding, multi-user isolation, persistent app storage management, or production deployment.
+This is a first integration milestone, not a hosted cloud Android service. It supports one connected device, basic screenshot streaming, and validated touch/swipe/navigation input; it does not yet provide multi-user isolation, persistent app storage management, or production deployment.
 
 ## Requirements
 
@@ -43,6 +43,9 @@ Start the service on localhost:
 $env:DROIDSPACE_HOST = "127.0.0.1"
 $env:DROIDSPACE_PORT = "8787"
 $env:DROIDSPACE_ALLOWED_ORIGINS = "http://localhost:3000"
+# Optional: enable automatic startup of an AVD already created in Android Studio
+$env:EMULATOR_PATH = "C:\\Android\\Sdk\\emulator\\emulator.exe"
+$env:DROIDSPACE_AVD = "Pixel_2_API_35"
 py server.py
 ```
 
@@ -81,6 +84,10 @@ The service never reports an emulator as running unless ADB detects a connected 
 ```
 
 Coordinates are normalized from 0 to 1 and mapped to the connected device's actual screen dimensions. Supported keys: `BACK`, `HOME`, `ENTER`, `MENU`, `DPAD_UP`, `DPAD_DOWN`, `DPAD_LEFT`, `DPAD_RIGHT`, `DPAD_CENTER`. This endpoint is available to a future frontend control layer; the current website has not yet been wired to send these actions.
+
+## Optional local emulator startup
+
+To let the service boot an existing AVD, set `EMULATOR_PATH` to the Android Emulator executable and `DROIDSPACE_AVD` to the exact name shown by `emulator -list-avds`. The service waits up to 150 seconds for ADB and Android boot completion. This runs on the same computer as the service; it is not cloud hosting. The computer must have enough RAM/CPU and hardware virtualization configured.
 
 ## Verification status
 
