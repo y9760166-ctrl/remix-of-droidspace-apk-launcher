@@ -48,6 +48,11 @@ def authorized() -> bool:
 def protect_api():
     if request.path == "/health":
         return None
+    if request.method == "OPTIONS":
+        origin = request.headers.get("Origin")
+        if origin and origin not in ALLOWED_ORIGINS:
+            return jsonify({"message": "Origin is not allowed"}), 403
+        return None
     if not authorized():
         return jsonify({"message": "Unauthorized"}), 401
     origin = request.headers.get("Origin")
@@ -182,22 +187,28 @@ def device_input():
     if not serial or not active:
         return jsonify({"status": "error", "message": "No active Android session"}), 409
 
-    def coordinate(value):
+    def coordinate(value, dimension):
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
             raise ValueError("Coordinates must be numbers between 0 and 1")
-        return str(round(value * 10000))
+        return str(round(value * max(0, dimension - 1)))
+
+    size_result = run([ADB, "-s", serial, "shell", "wm", "size"], timeout=10)
+    size_match = re.search(r"(?:Physical|Override) size:\\s*(\\d+)x(\\d+)", size_result.stdout)
+    if size_result.returncode != 0 or not size_match:
+        return jsonify({"status": "error", "message": "Could not determine Android screen dimensions"}), 502
+    screen_width, screen_height = int(size_match.group(1)), int(size_match.group(2))
 
     try:
         if action == "tap":
             command = [ADB, "-s", serial, "shell", "input", "tap",
-                       coordinate(payload.get("x")), coordinate(payload.get("y"))]
+                       coordinate(payload.get("x"), screen_width), coordinate(payload.get("y"), screen_height)]
         elif action == "swipe":
             duration = payload.get("duration", 350)
             if isinstance(duration, bool) or not isinstance(duration, int) or not 80 <= duration <= 1500:
                 raise ValueError("Swipe duration must be between 80 and 1500 ms")
             command = [ADB, "-s", serial, "shell", "input", "swipe",
-                       coordinate(payload.get("x1")), coordinate(payload.get("y1")),
-                       coordinate(payload.get("x2")), coordinate(payload.get("y2")), str(duration)]
+                       coordinate(payload.get("x1"), screen_width), coordinate(payload.get("y1"), screen_height),
+                       coordinate(payload.get("x2"), screen_width), coordinate(payload.get("y2"), screen_height), str(duration)]
         elif action == "key":
             key = payload.get("key")
             allowed_keys = {"BACK": "4", "HOME": "3", "ENTER": "66", "MENU": "82",
