@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/page-header";
 import { RuntimeStatus } from "@/components/runtime-status";
 import { Button } from "@/components/ui/button";
 import { useDroidSpace } from "@/lib/droidspace-context";
+import { sendRuntimeInput } from "@/lib/runtime-client";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/emulator")({
@@ -30,12 +31,55 @@ function Emulator() {
   const selectedApp = apps.find((app) => app.id === appId);
   const screenRef = useRef<HTMLDivElement>(null);
   const [launching, setLaunching] = useState(false);
+  const pointerStart = useRef<{ x: number; y: number; at: number } | null>(null);
   const busy = runtime.status === "starting" || runtime.status === "checking";
   const ready = runtime.status === "ready";
   const hasStream = ready && Boolean(runtime.streamUrl);
 
   const fullscreen = async () => {
     try { await screenRef.current?.requestFullscreen(); } catch { toast.error("הדפדפן לא איפשר מעבר למסך מלא."); }
+  };
+  const sendInput = async (payload: Parameters<typeof sendRuntimeInput>[1]) => {
+    try { await sendRuntimeInput(settings, payload); }
+    catch (error) { toast.error(error instanceof Error ? error.message : "שליחת הפקודה למכשיר נכשלה."); }
+  };
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!hasStream) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    pointerStart.current = {
+      x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
+      at: Date.now(),
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = pointerStart.current;
+    pointerStart.current = null;
+    if (!start || !hasStream) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const end = {
+      x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
+    };
+    const distance = Math.hypot(end.x - start.x, end.y - start.y);
+    if (distance > 0.025) {
+      void sendInput({ action: "swipe", x1: start.x, y1: start.y, x2: end.x, y2: end.y, duration: Math.min(1500, Math.max(80, Date.now() - start.at)) });
+    } else {
+      void sendInput({ action: "tap", x: end.x, y: end.y });
+    }
+  };
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const keys: Record<string, string> = {
+      Escape: "BACK", Backspace: "BACK", Home: "HOME", Enter: "ENTER",
+      ArrowUp: "DPAD_UP", ArrowDown: "DPAD_DOWN", ArrowLeft: "DPAD_LEFT",
+      ArrowRight: "DPAD_RIGHT",
+    };
+    const key = keys[event.key];
+    if (key && hasStream) {
+      event.preventDefault();
+      void sendInput({ action: "key", key });
+    }
   };
   const launch = async () => {
     if (!selectedApp) return;
@@ -61,10 +105,10 @@ function Emulator() {
           </div>
           <div className="subtle-grid relative flex flex-1 items-center justify-center overflow-hidden p-5 sm:p-8">
             <div className="absolute inset-0 bg-background/45" />
-            <div ref={screenRef} className={cn("relative aspect-[9/18] h-full max-h-[570px] min-h-[440px] overflow-hidden rounded-[2.2rem] border-4 border-secondary bg-background shadow-panel", hasStream && "bg-black")} onClick={() => screenRef.current?.focus()} tabIndex={0} aria-label="אזור תצוגת מכשיר Android">
+            <div ref={screenRef} className={cn("relative aspect-[9/18] h-full max-h-[570px] min-h-[440px] overflow-hidden rounded-[2.2rem] border-4 border-secondary bg-background shadow-panel", hasStream && "bg-black")} onClick={() => screenRef.current?.focus()} onPointerDown={handlePointerDown} onPointerUp={handlePointerUp} onKeyDown={handleKeyDown} tabIndex={0} aria-label="אזור תצוגת מכשיר Android" style={{ touchAction: "none" }}>
               <div className="pointer-events-none absolute left-1/2 top-2 z-20 h-5 w-20 -translate-x-1/2 rounded-full bg-secondary" />
               {hasStream && runtime.streamUrl ? (
-                <iframe src={runtime.streamUrl} title="שידור מכשיר Android אמיתי" className="absolute inset-0 size-full border-0" allow="fullscreen; clipboard-read; clipboard-write" />
+                <img src={runtime.streamUrl} alt="שידור חי ממכשיר Android" draggable={false} className="absolute inset-0 size-full select-none object-fill" />
               ) : (
                 <div className="absolute inset-0 flex flex-col items-center justify-center px-8 text-center">
                   <div className="relative grid size-20 place-items-center rounded-3xl border bg-secondary/60 text-muted-foreground">
@@ -77,7 +121,7 @@ function Emulator() {
               )}
             </div>
           </div>
-          <div className="flex items-center justify-center gap-2 border-t bg-card/70 px-4 py-3 text-xs text-muted-foreground"><Mouse className="size-3.5" />לחיצה על המסך מעבירה את הפוקוס למכשיר · נדרש שירות שידור תומך קלט</div>
+          <div className="flex items-center justify-center gap-2 border-t bg-card/70 px-4 py-3 text-xs text-muted-foreground"><Mouse className="size-3.5" />לחיצה, גרירה ומקשי החצים שולחים פקודות למכשיר Android</div>
         </section>
 
         <aside className="space-y-5">
