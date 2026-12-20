@@ -20,6 +20,9 @@ AAPT = os.environ.get("AAPT_PATH") or shutil.which("aapt") or "aapt"
 HOST = os.environ.get("DROIDSPACE_HOST", "127.0.0.1")
 PORT = int(os.environ.get("DROIDSPACE_PORT", "8787"))
 TOKEN = os.environ.get("DROIDSPACE_TOKEN", "")
+EMULATOR = os.environ.get("EMULATOR_PATH") or shutil.which("emulator")
+AVD_NAME = os.environ.get("DROIDSPACE_AVD", "")
+_emulator_process: subprocess.Popen | None = None
 ALLOWED_ORIGINS = {
     item.strip()
     for item in os.environ.get("DROIDSPACE_ALLOWED_ORIGINS", "http://localhost:3000").split(",")
@@ -109,8 +112,28 @@ def device_status():
 
 @app.post("/api/device/start")
 def start_device():
-    global device_serial, session_active
+    global device_serial, session_active, _emulator_process
     serial = connected_device()
+    if not serial and EMULATOR and AVD_NAME:
+        try:
+            if _emulator_process is None or _emulator_process.poll() is not None:
+                _emulator_process = subprocess.Popen(
+                    [EMULATOR, "-avd", AVD_NAME, "-no-snapshot-save"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            deadline = time.monotonic() + 150
+            while time.monotonic() < deadline:
+                serial = connected_device()
+                if serial:
+                    boot = run([ADB, "-s", serial, "shell", "getprop", "sys.boot_completed"], timeout=10)
+                    if boot.stdout.strip() == "1":
+                        break
+                time.sleep(2)
+            else:
+                serial = None
+        except OSError:
+            serial = None
     if not serial:
         return jsonify({
             "status": "error",
@@ -193,7 +216,7 @@ def device_input():
         return str(round(value * max(0, dimension - 1)))
 
     size_result = run([ADB, "-s", serial, "shell", "wm", "size"], timeout=10)
-    size_match = re.search(r"(?:Physical|Override) size:\\s*(\\d+)x(\\d+)", size_result.stdout)
+    size_match = re.search(r"(?:Physical|Override) size:\s*(\d+)x(\d+)", size_result.stdout)
     if size_result.returncode != 0 or not size_match:
         return jsonify({"status": "error", "message": "Could not determine Android screen dimensions"}), 502
     screen_width, screen_height = int(size_match.group(1)), int(size_match.group(2))
