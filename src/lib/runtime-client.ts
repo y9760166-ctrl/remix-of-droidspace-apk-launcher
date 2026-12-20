@@ -76,3 +76,18 @@ export async function launchRuntimeApp(settings: DroidSettings, appId: string, f
   const result = await requestRuntime(settings.runtimeUrl, "/api/apps/launch", { method: "POST", body });
   return { launched: result.status === "launched", streamUrl: safeStreamUrl(result.streamUrl) };
 }
+
+
+export async function sendRuntimeInput(
+  settings: DroidSettings,
+  payload:
+    | { action: "tap"; x: number; y: number }
+    | { action: "swipe"; x1: number; y1: number; x2: number; y2: number; duration: number }
+    | { action: "key"; key: string },
+): Promise<void> {
+  await requestRuntime(settings.runtimeUrl, "/api/device/input", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
